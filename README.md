@@ -23,9 +23,43 @@ Compose публикует порт `8000` контейнера приложен
 
 SQLite хранится в постоянном томе `catalog`. Waitress принимает тело запроса размером до 16 КиБ и заголовки общим размером до 32 КиБ.
 
+### Запуск с nginx и HTTPS
+
+Подключите `compose.nginx.yaml` вместе с основным файлом. Порты хоста в этом режиме публикует nginx, который передаёт запросы к `app:8000` по внутренней сети Compose.
+
+| Переменная | По умолчанию | Назначение |
+| --- | --- | --- |
+| `HTTP_REDIRECT_HOST` | Пусто | Имя хоста для редиректа с HTTP на HTTPS. Можно указать `имя:порт`. |
+| `HTTPS_BIND` | `127.0.0.1` | Адрес публикации HTTPS на хосте. |
+| `HTTPS_PORT` | `8443` | Порт HTTPS на хосте. |
+| `TLS_VOLUME_NAME` | `random-image-tls` | Имя внешнего тома с сертификатом и ключом. |
+
+При первом запуске создайте TLS-том и импортируйте `fullchain.pem` и `privkey.pem`. Подставьте имя тома из `TLS_VOLUME_NAME`, если меняли его, и абсолютный путь к папке с PEM-файлами на хосте Docker.
+
+~~~sh
+docker volume create random-image-tls
+docker compose -f compose.yaml -f compose.nginx.yaml run --rm --no-deps \
+  -v "/absolute/path/to/certs:/incoming:ro" tls-import /incoming
+docker compose -f compose.yaml -f compose.nginx.yaml up -d --build
+~~~
+
+Для Certbot подключите всё дерево `/etc/letsencrypt`, чтобы контейнер мог открыть цели ссылок из `live`. Подставьте имя каталога из вывода `certbot certificates`.
+
+~~~sh
+docker compose -f compose.yaml -f compose.nginx.yaml run --rm --no-deps \
+  -v /etc/letsencrypt:/etc/letsencrypt:ro tls-import /etc/letsencrypt/live/pepyau.ru
+~~~
+
+Если TLS-том уже содержит активную пару, достаточно команды `up`. При обновлении сертификата повторите импорт и перечитайте конфигурацию nginx. Для отката замените аргумент `/incoming` на `--rollback` и запустите импорт без монтирования исходных PEM-файлов.
+
+~~~sh
+docker compose -f compose.yaml -f compose.nginx.yaml exec nginx nginx -t &&
+docker compose -f compose.yaml -f compose.nginx.yaml exec nginx nginx -s reload
+~~~
+
 ### Переход с прежней конфигурации
 
-При обновлении существующего развёртывания используйте тот же Compose-проект. Команда удалит контейнеры сервисов, убранных из конфигурации проекта, чтобы освободить прежний HTTP-порт.
+При переходе на прямой проброс из режима с nginx используйте тот же Compose-проект. Команда удалит контейнеры сервисов, убранных из конфигурации проекта, чтобы освободить HTTP-порт.
 
 ~~~sh
 docker compose up -d --build --remove-orphans
