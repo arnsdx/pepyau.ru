@@ -1,0 +1,54 @@
+services:
+  app:
+    ports: !reset []
+
+  nginx:
+    image: &nginx_image nginx:1.30.8-alpine
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      HTTP_REDIRECT_HOST: "${HTTP_REDIRECT_HOST:-}"
+      NGINX_ENVSUBST_FILTER: "^HTTP_REDIRECT_HOST$$"
+    depends_on:
+      app:
+        condition: service_started
+      tls-import:
+        condition: service_completed_successfully
+    ports:
+      - "${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:80"
+      - "${HTTPS_BIND:-127.0.0.1}:${HTTPS_PORT:-8443}:443"
+    volumes:
+      - type: bind
+        source: ./nginx/default.conf.template
+        target: /etc/nginx/templates/default.conf.template
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: tls
+        target: /etc/nginx/tls
+        read_only: true
+
+  tls-import:
+    image: *nginx_image
+    entrypoint: ["/bin/sh", "/usr/local/bin/install-tls"]
+    command: ["--ensure"]
+    volumes:
+      - type: bind
+        source: ./nginx/install-tls.sh
+        target: /usr/local/bin/install-tls
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: tls
+        target: /etc/nginx/tls
+
+volumes:
+  tls:
+    external: true
+    name: "${TLS_VOLUME_NAME:-random-image-tls}"
